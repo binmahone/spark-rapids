@@ -31,7 +31,7 @@ p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--work', type=Path, required=True)
 p.add_argument('--thread-id', required=True)
 p.add_argument('--query', type=int, choices=(5, 7), required=True)
-p.add_argument('--mode', choices=('frozen', 'none', 'lshf'), required=True)
+p.add_argument('--mode', choices=('frozen', 'none', 'lz4', 'lshf'), required=True)
 p.add_argument('--label', required=True)
 a = p.parse_args()
 assert re.fullmatch('[A-Za-z0-9_-]+', a.label)
@@ -66,7 +66,7 @@ try:
     run, result = launch_group(a.work, 'lshf-' + a.label, 0, [selected], {
         'spark.rapids.sql.reader.kvikio.numThreads': '32',
         'spark.rapids.sql.metrics.level': 'DEBUG',
-        'spark.rapids.shuffle.compression.codec': 'none',
+        'spark.rapids.shuffle.compression.codec': 'lz4' if a.mode == 'lz4' else 'none',
         'spark.rapids.sql.lenc.shuffleEnabled': str(a.mode == 'lshf').lower(),
         'spark.task.resource.gpu.amount': '0.25',
         'spark.rapids.sql.format.parquet.hybridScan.maxH2DPackSize': '32m',

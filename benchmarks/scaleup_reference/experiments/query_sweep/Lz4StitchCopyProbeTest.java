@@ -17,7 +17,11 @@ import ai.rapids.cudf.nvcomp.BatchedLZ4Decompressor;
 /** Verifies real compressed bytes and disjoint unaligned copies on explicit streams. */
 public final class Lz4StitchCopyProbeTest {
   private static byte value(int i, int j) {
-    return (byte) (i % 2 == 0 ? (i * 17 + j / 31) : (i * 39 + j * 13 + j / 7));
+    if (i % 2 == 0) { return (byte) (i * 17 + j / 31); }
+    int mixed = j + i * 0x9e3779b9;
+    mixed = (mixed ^ (mixed >>> 16)) * 0x7feb352d;
+    mixed = (mixed ^ (mixed >>> 15)) * 0x846ca68b;
+    return (byte) (mixed ^ (mixed >>> 16));
   }
   private static void verify(HostMemoryBuffer host, int ordinal, int size, int offset) {
     for (int j = 0; j < size; j++) {
@@ -65,7 +69,7 @@ public final class Lz4StitchCopyProbeTest {
     try (CloseableArray<BaseDeviceMemoryBuffer> inputs = CloseableArray.wrap(new BaseDeviceMemoryBuffer[count]);
          CloseableArray<BaseDeviceMemoryBuffer> outputs = CloseableArray.wrap(new BaseDeviceMemoryBuffer[count])) {
       for (int i = 0; i < count; i++) {
-        int size = 65535 + i * 203;
+        int size = i == count - 1 ? 1048579 : 65535 + i * 203;
         inputs.set(i, DeviceMemoryBuffer.allocate(size, stream));
         outputs.set(i, DeviceMemoryBuffer.allocate(size, stream));
         try (HostMemoryBuffer host = HostMemoryBuffer.allocate(size)) {
@@ -79,7 +83,7 @@ public final class Lz4StitchCopyProbeTest {
         BatchedLZ4Decompressor.decompressAsync(65536, compressed.release(), outputs.getArray(), stream);
         stream.sync();
         for (int i = 0; i < count; i++) {
-          int size = 65535 + i * 203;
+          int size = i == count - 1 ? 1048579 : 65535 + i * 203;
           try (HostMemoryBuffer host = HostMemoryBuffer.allocate(size)) {
             host.copyFromDeviceBuffer(outputs.get(i), stream);
             verify(host, i, size, 0);

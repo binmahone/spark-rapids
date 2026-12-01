@@ -19,6 +19,7 @@ def normalized_plan(text):
     text = re.sub(r'#\d+', '#id', text)
     text = re.sub(r'plan_id=\d+', 'plan_id=id', text)
     text = re.sub(r'\[id=\d+\]', '[id=id]', text)
+    text = re.sub(r'(com\.nvidia\.spark\.rapids\.OutOfCoreSort\$)@[0-9a-f]+', r'\1@identity', text)
     return text
 
 

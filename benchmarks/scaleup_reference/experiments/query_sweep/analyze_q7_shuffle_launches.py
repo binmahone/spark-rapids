@@ -64,8 +64,49 @@ for tid, items in requests.items():
         group[0] += 1; group[1] += seconds
         group = full_names[names[k[5]]]
         group[0] += 1; group[1] += seconds
+selected = {'alloc output bufs', 'batch compress', 'batch decompress',
+            'GpuCoalesceBatches concat', 'hash partition', 'hash partition slice',
+            'calculate part', 'contiguous_split', 'cudf::contiguous_split',
+            'cudf::concatenate', 'copy compressed buffers'}
+selected_ranges = collections.defaultdict(list)
+range_totals = collections.defaultdict(lambda: [0, 0.0])
+for x, y, tid, label, labelid in db.execute(
+        'select start,end,globalTid,text,textId from NVTX_EVENTS '
+        'where end>? and start<?', (start, end)):
+    name = label or names.get(labelid, '')
+    if name in selected:
+        selected_ranges[tid].append((x, y, name))
+        range_totals[name][0] += 1
+        range_totals[name][1] += (min(y, end) - max(x, start)) / 1e9
+api_requests = collections.defaultdict(list)
+for x, y, tid, nameid in db.execute(
+        'select start,end,globalTid,nameId from CUPTI_ACTIVITY_KIND_RUNTIME '
+        'where end>? and start<?', (start, end)):
+    if tid in selected_ranges:
+        api_requests[tid].append((x, y, names[nameid]))
+api_groups = collections.defaultdict(lambda: [0, 0.0])
+for tid, items in api_requests.items():
+    ordered = sorted(selected_ranges[tid])
+    active, deadlines, cursor = {}, [], 0
+    for x, y, api_name in sorted(items):
+        while cursor < len(ordered) and ordered[cursor][0] <= x:
+            active[cursor] = ordered[cursor]
+            heapq.heappush(deadlines, (ordered[cursor][1], cursor))
+            cursor += 1
+        while deadlines and deadlines[0][0] < y:
+            _, index = heapq.heappop(deadlines)
+            active.pop(index, None)
+        for _, boundary, name in active.values():
+            if boundary >= y:
+                value = api_groups[(name, api_name)]
+                value[0] += 1
+                value[1] += (min(y, end) - max(x, start)) / 1e9
 result = {'classification':'Diagnostic kernel launch attribution; not query wall time',
-          'window':window['name'], 'matched_kernels':len(kernels)-len(unmatched),
+          'window':window['name'],
+          'selected_cpu_ranges': dict(range_totals),
+          'cuda_api_within_ranges': [{'range': k[0], 'api': k[1], 'count': v[0],
+                                     'summed_host_seconds': v[1]} for k,v in
+                                    sorted(api_groups.items(), key=lambda p:-p[1][1])], 'matched_kernels':len(kernels)-len(unmatched),
           'unmatched_kernels':len(unmatched),
           'groups':[{'kernel':k[0],'enclosing_nvtx':k[1],'count':v[0],
                      'summed_gpu_seconds':v[1]} for k,v in
@@ -74,7 +115,9 @@ result = {'classification':'Diagnostic kernel launch attribution; not query wall
                           for k,v in sorted(full_names.items(),key=lambda p:-p[1][1])],
           'limits':['Kernel duration sums include parallel execution.',
                     'CPU NVTX containment identifies launch context, not a Spark plan node.',
+                    'Parent and child CPU ranges overlap; do not add them together.',
+                    'Host CUDA API time includes waits and is not pure CPU computation.',
                     'A native hash build may build the streamed side, not the broadcast side.']}
 (trace/'all-kernel-attribution.json').write_text(json.dumps(result,indent=2)+'\n')
-print(json.dumps({k: v for k, v in result.items() if k not in ('groups', 'kernel_types')}))
+print(json.dumps({k: v for k, v in result.items() if k not in ('groups', 'kernel_types', 'cuda_api_within_ranges')}))
 print(json.dumps(result['groups'][:15], indent=2))

@@ -25,9 +25,12 @@ def normalized_plan(text):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--work', type=Path, required=True)
+    parser.add_argument('--round', choices=('initial', 'confirmation'), default='initial')
     args = parser.parse_args()
     profiles, plans, sql, rows = [], set(), set(), []
-    for label in ('A0', 'B0', 'C0', 'C1', 'B1', 'A1'):
+    labels = (('A0', 'B0', 'C0', 'C1', 'B1', 'A1') if args.round == 'initial'
+              else ('A2', 'B2', 'C2', 'C3', 'B3', 'A3'))
+    for label in labels:
         state = read(args.work / 'q7-shuffle' / label / 'state.json')
         assert state['status'] == 'completed'
         run = Path(state['run'])
@@ -83,7 +86,8 @@ def main():
                          'Page-cache state is not forcibly reset; preserve both chronological controls.',
                          'Means are computed from two observations, not a population-level guarantee.',
                          'Compare candidate against both original LZ4 and the uncompressed reference.']}
-    path = args.work / 'q7-shuffle/comparison.json'
+    path = args.work / 'q7-shuffle' / ('comparison.json' if args.round == 'initial'
+                                      else 'comparison-confirmation.json')
     path.write_text(json.dumps(output, indent=2) + '\n')
     print(json.dumps(means, indent=2))
 

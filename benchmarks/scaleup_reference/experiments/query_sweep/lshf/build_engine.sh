@@ -57,6 +57,21 @@ fi
 git -C "$PRIVATE_SOURCE" checkout --detach fe7a2e4c261bff14dd95c331d6a4384a44cad842
 test -z "$(git -C "$PRIVATE_SOURCE" status --porcelain)"
 test -z "$(git -C "$source" status --porcelain)"
+python3 - "$source" "$out" <<'PY'
+import json,pathlib,subprocess,sys
+source,out=map(pathlib.Path,sys.argv[1:])
+baseline='cac64336424d02a38f3421e577783bb8bd170749'
+allowed={
+ 'sql-plugin/src/main/java/com/nvidia/spark/rapids/LshfNative.java',
+ 'sql-plugin/src/main/scala/com/nvidia/spark/rapids/GpuPartitioning.scala',
+ 'sql-plugin/src/main/scala/com/nvidia/spark/rapids/GpuCoalesceBatches.scala',
+ 'sql-plugin/src/main/scala/com/nvidia/spark/rapids/MetaUtils.scala'}
+changed=set(subprocess.check_output(['git','-C',str(source),'diff','--name-only',baseline,'HEAD',
+ '--','.',':!benchmarks',':!pom.xml',':!scala2.13/pom.xml'],text=True).splitlines())
+assert changed==allowed, changed.symmetric_difference(allowed)
+(out/'source-scope.json').write_text(json.dumps({'baseline':baseline,
+ 'changed_engine_files':sorted(changed),'excluded':'Benchmark scripts and license-only POM changes'},indent=2)+'\n')
+PY
 bash "$source/benchmarks/scaleup_reference/scripts/build.sh" amd64
 mkdir -p "$work/artifacts/lshf"
 cp --reflink=never "$source/.build/artifacts/amd64/"* "$work/artifacts/lshf/"

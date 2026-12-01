@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# Licensed under the Apache License, Version 2.0.
+"""Compare retained Q7 trials only after SQL, plan, configuration and result parity checks."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import statistics
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def normalized_plan(text):
+    text = re.sub(r'#\d+', '#id', text)
+    text = re.sub(r'plan_id=\d+', 'plan_id=id', text)
+    text = re.sub(r'\[id=\d+\]', '[id=id]', text)
+    return text
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--work', type=Path, required=True)
+    args = parser.parse_args()
+    profiles, plans, sql, rows = [], set(), set(), []
+    for label in ('A0', 'B0', 'C0', 'C1', 'B1', 'A1'):
+        state = read(args.work / 'q7-shuffle' / label / 'state.json')
+        assert state['status'] == 'completed'
+        run = Path(state['run'])
+        app = run / 'applications/suite'
+        result = read(app / 'result.json')
+        profile = read(app / 'profile.json')
+        codec = profile.pop('spark.rapids.shuffle.compression.codec')
+        assert codec == ('none' if state['mode'] == 'none' else 'lz4')
+        for key in ['spark.driver.extraJavaOptions', 'spark.executor.extraJavaOptions']:
+            profile[key] = re.sub(r' -javaagent:\S+', '', profile[key])
+        profile = {k: v.replace(run.name, '<run>') for k, v in profile.items()}
+        profiles.append(profile)
+        for sample in result['samples']:
+            assert sample['validation']['status'] == 'passed'
+            plan = normalized_plan((app / f'q7-iteration{sample["iteration"]}.executed.txt').read_text())
+            plans.add(hashlib.sha256(plan.encode()).hexdigest())
+            sql.add(sample['sql_sha256'])
+            metrics = sample['plan_metrics']
+
+            def total(node, key):
+                return sum(n['metrics'].get(key, 0) for n in metrics if n['node'] == node)
+
+            rows.append({'label': label, 'mode': state['mode'], 'iteration': sample['iteration'],
+                         'sql_seconds': sample['sql_seconds'],
+                         'cleanup_seconds': sample['cleanup_seconds'],
+                         'sql_plus_cleanup_seconds': sample['sql_plus_cleanup_seconds'],
+                         'partition_task_seconds': total('GpuColumnarExchange', 'opTimeNewShuffleWrite_exSemWait') / 1e9,
+                         'coalesce_task_seconds': total('GpuCoalesceBatches', 'opTimeNew_exSemWait') / 1e9,
+                         'concat_task_seconds': total('GpuCoalesceBatches', 'concatTime_exSemWait') / 1e9,
+                         'shuffle_read_task_seconds': total('GpuColumnarExchange', 'opTimeNewShuffleRead_exSemWait') / 1e9,
+                         'shuffle_bytes': total('GpuColumnarExchange', 'shuffleBytesWritten'),
+                         'coalesce_input_batches': total('GpuCoalesceBatches', 'numInputBatches'),
+                         'reader_metrics': sample['reader_metrics'],
+                         'validation': sample['validation'],
+                         'spill_metrics': {k: sum(n['metrics'].get(k, 0) for n in metrics)
+                                          for k in sorted({k for n in metrics for k in n['metrics']
+                                                           if 'spill' in k.lower()})}})
+    assert len(sql) == 1, 'SQL differs'
+    assert len(plans) == 1, 'Normalized physical plans differ'
+    assert all(p == profiles[0] for p in profiles), 'Uncontrolled configuration difference'
+    means = {}
+    for mode in ('none', 'lz4', 'arena'):
+        values = [r for r in rows if r['mode'] == mode and r['iteration'] == 2]
+        assert len(values) == 2
+        means[mode] = {key: statistics.mean(r[key] for r in values) for key in
+                       ('sql_seconds', 'sql_plus_cleanup_seconds', 'partition_task_seconds',
+                        'coalesce_task_seconds', 'concat_task_seconds')}
+    output = {'rows': rows, 'second_action_means': means,
+              'sql_sha256': list(sql), 'normalized_plan_sha256': list(plans),
+              'effective_configuration_parity': True,
+              'limits': ['Task-time sums are not query wall time or GPU kernel time.',
+                         'Page-cache state is not forcibly reset; preserve both chronological controls.',
+                         'Means are computed from two observations, not a population-level guarantee.',
+                         'Compare candidate against both original LZ4 and the uncompressed reference.']}
+    path = args.work / 'q7-shuffle/comparison.json'
+    path.write_text(json.dumps(output, indent=2) + '\n')
+    print(json.dumps(means, indent=2))
+
+
+if __name__ == '__main__':
+    main()

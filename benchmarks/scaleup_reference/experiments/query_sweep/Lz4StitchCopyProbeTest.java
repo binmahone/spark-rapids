@@ -30,7 +30,7 @@ public final class Lz4StitchCopyProbeTest {
       }
     }
   }
-  private static void direct(Cuda.Stream stream) {
+  private static void direct(Cuda.Stream stream, int sourceOffset, int destinationOffset) {
     int[] sizes = {0, 1, 15, 16, 255, 256, 65535, 65536, 65537, 1048579};
     long[] src = new long[sizes.length], dst = new long[sizes.length], lengths = new long[sizes.length];
     try (CloseableArray<DeviceMemoryBuffer> inputs = CloseableArray.wrap(new DeviceMemoryBuffer[sizes.length]);
@@ -39,12 +39,12 @@ public final class Lz4StitchCopyProbeTest {
         lengths[i] = sizes[i];
         inputs.set(i, DeviceMemoryBuffer.allocate(sizes[i] + 16, stream));
         outputs.set(i, DeviceMemoryBuffer.allocate(sizes[i] + 16, stream));
-        src[i] = inputs.get(i).getAddress() + 3;
-        dst[i] = outputs.get(i).getAddress() + 5;
+        src[i] = inputs.get(i).getAddress() + sourceOffset;
+        dst[i] = outputs.get(i).getAddress() + destinationOffset;
         try (HostMemoryBuffer host = HostMemoryBuffer.allocate(sizes[i] + 16)) {
           for (int j = 0; j < sizes[i] + 16; j++) { host.setByte(j, (byte) 85); }
           outputs.get(i).copyFromHostBuffer(host, stream);
-          for (int j = 0; j < sizes[i]; j++) { host.setByte(j + 3, value(i, j)); }
+          for (int j = 0; j < sizes[i]; j++) { host.setByte(j + sourceOffset, value(i, j)); }
           inputs.get(i).copyFromHostBuffer(host, stream);
         }
       }
@@ -53,14 +53,34 @@ public final class Lz4StitchCopyProbeTest {
       for (int i = 0; i < sizes.length; i++) {
         try (HostMemoryBuffer host = HostMemoryBuffer.allocate(sizes[i] + 16)) {
           host.copyFromDeviceBuffer(outputs.get(i), stream);
-          verify(host, i, sizes[i], 5);
+          verify(host, i, sizes[i], destinationOffset);
           for (int j = 0; j < sizes[i] + 16; j++) {
-            if (j < 5 || j >= sizes[i] + 5) {
+            if (j < destinationOffset || j >= sizes[i] + destinationOffset) {
               if (host.getByte(j) != 85) { throw new AssertionError("Destination guard changed"); }
             }
           }
         }
       }
+    }
+  }
+  private static void manyEntries(Cuda.Stream stream) {
+    int count = 65539;
+    long[] src = new long[count], dst = new long[count], lengths = new long[count];
+    try (HostMemoryBuffer host = HostMemoryBuffer.allocate(count);
+         DeviceMemoryBuffer input = DeviceMemoryBuffer.allocate(count, stream);
+         DeviceMemoryBuffer output = DeviceMemoryBuffer.allocate(count, stream)) {
+      for (int i = 0; i < count; i++) { host.setByte(i, (byte) 0); }
+      output.copyFromHostBuffer(host, stream);
+      for (int i = 0; i < count; i++) {
+        host.setByte(i, value(3, i));
+        src[i] = input.getAddress() + i;
+        dst[i] = output.getAddress() + i;
+        lengths[i] = 1;
+      }
+      input.copyFromHostBuffer(host, stream);
+      Lz4StitchCopyProbe.copy(dst, src, lengths, stream);
+      host.copyFromDeviceBuffer(output, stream);
+      verify(host, 3, count, 0);
     }
   }
   private static void roundTrip(Cuda.Stream stream) {
@@ -94,7 +114,9 @@ public final class Lz4StitchCopyProbeTest {
   }
   public static void main(String[] arguments) {
     Cuda.setDevice(0);
-    Rmm.initialize(RmmAllocationMode.POOL, null, 256L << 20);
+    int allocation = arguments.length > 0 && arguments[0].equals("async")
+        ? RmmAllocationMode.CUDA_ASYNC : RmmAllocationMode.POOL;
+    Rmm.initialize(allocation, null, 256L << 20);
     try {
       long before = Rmm.getTotalBytesAllocated();
       Lz4StitchCopyProbe.copy(new long[0], new long[0], new long[0], Cuda.DEFAULT_STREAM);
@@ -104,14 +126,17 @@ public final class Lz4StitchCopyProbeTest {
         catch (IllegalArgumentException expected) { rejected = true; }
         assert rejected;
       }
-      direct(Cuda.DEFAULT_STREAM);
+      direct(Cuda.DEFAULT_STREAM, 3, 5);
+      direct(Cuda.DEFAULT_STREAM, 0, 0);
       try (Cuda.Stream stream = new Cuda.Stream(true)) {
-        direct(stream);
+        direct(stream, 3, 5);
+        direct(stream, 0, 0);
+        manyEntries(stream);
         roundTrip(stream);
       }
       roundTrip(Cuda.DEFAULT_STREAM);
       assert Rmm.getTotalBytesAllocated() == before : "Device allocation leaked";
-      System.out.println("STITCH_TESTS_PASSED disjoint copies, guards, invalid lengths, explicit streams, real LZ4 round trips and ownership");
+      System.out.println("STITCH_TESTS_PASSED aligned/unaligned copies, guards, large copy counts, invalid lengths, explicit streams, real LZ4 round trips and ownership");
     } finally {
       Rmm.shutdown();
     }

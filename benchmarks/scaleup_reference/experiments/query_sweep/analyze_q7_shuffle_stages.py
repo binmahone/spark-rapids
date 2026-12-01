@@ -84,12 +84,14 @@ def analyze(work, label):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--work', type=Path, required=True)
+    parser.add_argument('--round', choices=('stitch', 'kernel'), default='stitch')
     args = parser.parse_args()
-    result = {'runs': [analyze(args.work, label) for label in ('D0', 'E0', 'F0', 'F1', 'E1', 'D1')],
+    labels = ('D0', 'E0', 'F0', 'F1', 'E1', 'D1') if args.round == 'stitch' else ('G0', 'H0', 'I0', 'I1', 'H1', 'G1')
+    result = {'runs': [analyze(args.work, label) for label in labels],
               'limits': ['Independent stage intervals overlap and must not be added as a query pie.',
                          'Task duration and CPU time sums include parallel tasks.',
                          'Stage input bytes do not measure physical storage reads or page-cache misses.']}
-    (args.work / 'q7-shuffle/stage-comparison-stitch.json').write_text(json.dumps(result, indent=2) + '\n')
+    (args.work / ('q7-shuffle/stage-comparison-' + args.round + '.json')).write_text(json.dumps(result, indent=2) + '\n')
     for run in result['runs']:
         print(run['label'], [(s['stage_id'], s['stage_wall_seconds'], s['input_bytes'],
                               s['shuffle_write_bytes']) for s in run['stages']])

@@ -5,6 +5,8 @@
 package com.nvidia.spark.rapids.experiments;
 
 import ai.rapids.cudf.Cuda;
+import ai.rapids.cudf.DeviceMemoryBuffer;
+import ai.rapids.cudf.HostMemoryBuffer;
 import ai.rapids.cudf.NativeDepsLoader;
 import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
@@ -25,15 +27,18 @@ public final class Lz4StitchCopyProbe {
   private static final AtomicBoolean FIRST = new AtomicBoolean();
   private static final LongAdder CALLS = new LongAdder();
   private static volatile boolean batch;
+  private static volatile boolean kernel;
   private static volatile String library;
   static volatile boolean transformed;
 
   public static void premain(String arguments, Instrumentation instrumentation) {
     String[] parts = arguments.split(",", 2);
-    if (parts.length != 2 || !(parts[0].equals("control") || parts[0].equals("batch"))) {
-      throw new IllegalArgumentException("Expected control|batch,library");
+    if (parts.length != 2 || !(parts[0].equals("control") || parts[0].equals("batch")
+        || parts[0].equals("kernel"))) {
+      throw new IllegalArgumentException("Expected control|batch|kernel,library");
     }
     batch = parts[0].equals("batch");
+    kernel = parts[0].equals("kernel");
     library = parts[1];
     instrumentation.addTransformer(new ClassFileTransformer() {
       @Override
@@ -90,7 +95,19 @@ public final class Lz4StitchCopyProbe {
       }
     }
     if (sizes.length == 0) { return; }
-    if (batch) {
+    if (kernel) {
+      Native.ensureLoaded();
+      long arrayBytes = Math.multiplyExact((long) sizes.length, 8L);
+      long metadataBytes = Math.multiplyExact(arrayBytes, 3L);
+      try (HostMemoryBuffer host = HostMemoryBuffer.allocate(metadataBytes);
+           DeviceMemoryBuffer metadata = DeviceMemoryBuffer.allocate(metadataBytes, stream)) {
+        host.setLongs(0, destinations, 0, destinations.length);
+        host.setLongs(arrayBytes, sources, 0, sources.length);
+        host.setLongs(arrayBytes * 2, sizes, 0, sizes.length);
+        metadata.copyFromHostBuffer(host, stream);
+        copyKernel(metadata.getAddress(), sizes.length, stream.getStream());
+      }
+    } else if (batch) {
       Native.ensureLoaded();
       copyBatch(destinations, sources, sizes, stream.getStream());
     } else {
@@ -98,12 +115,13 @@ public final class Lz4StitchCopyProbe {
     }
     CALLS.increment();
     if (FIRST.compareAndSet(false, true)) {
-      System.err.println("STITCH_COPY_EXECUTED mode=" + (batch ? "batch" : "control")
+      System.err.println("STITCH_COPY_EXECUTED mode=" + (kernel ? "kernel" : batch ? "batch" : "control")
           + " copies=" + sizes.length);
     }
   }
 
   static long calls() { return CALLS.sum(); }
   private static native void copyBatch(long[] destinations, long[] sources, long[] sizes, long stream);
+  private static native void copyKernel(long metadata, int count, long stream);
   private Lz4StitchCopyProbe() {}
 }

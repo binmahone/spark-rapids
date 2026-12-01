@@ -11,10 +11,11 @@ import zipfile
 
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--work', type=Path, required=True)
+p.add_argument('--kernel', action='store_true')
 a = p.parse_args()
 w = a.work
 here = Path(__file__).resolve().parent
-out = w / 'lz4-stitch-copy'
+out = w / ('lz4-stitch-copy-kernel' if a.kernel else 'lz4-stitch-copy')
 out.mkdir(exist_ok=False)
 assert not subprocess.check_output(['nvidia-smi', '--query-compute-apps=pid', '--format=csv,noheader'], text=True).strip()
 engine = w / 'artifacts/decimal-null-copy/cudf-spark_2.12-26.12.0-SNAPSHOT-cuda13.jar'
@@ -47,28 +48,47 @@ base = ['g++', '-std=c++17', '-O3', '-shared', '-fPIC', '-DCUDA_API_PER_THREAD_D
         '-I' + str(jdk / 'include'), '-I' + str(jdk / 'include/linux'),
         '-I/usr/local/cuda-13.0/include', str(here / 'lz4_stitch_copy_probe.cpp'),
         '-L/usr/local/cuda-13.0/lib64', '-Wl,-rpath,/usr/local/cuda-13.0/lib64', '-lcudart']
+if a.kernel:
+    capabilities = set(subprocess.check_output(['nvidia-smi', '--query-gpu=compute_cap',
+                                               '--format=csv,noheader'], text=True).split())
+    assert capabilities == {'12.0'}, capabilities
+    base = ['/usr/local/cuda-13.0/bin/nvcc', '-std=c++17', '-O3', '-shared',
+            '-Xcompiler=-fPIC', '-arch=sm_120', '--default-stream=per-thread',
+            '-DCUDA_API_PER_THREAD_DEFAULT_STREAM=1',
+            '-I' + str(jdk / 'include'), '-I' + str(jdk / 'include/linux'),
+            str(here / 'lz4_stitch_copy_probe.cpp'), str(here / 'lz4_stitch_copy_kernel.cu'),
+            '--cudart=shared', '-Xlinker=-rpath,/usr/local/cuda-13.0/lib64']
 for suffix, flags in (('', []), ('-noop', ['-DSTITCH_COPY_TEST_NOOP'])):
     run(base + flags + ['-o', str(out / ('liblz4_stitch_copy' + suffix + '.so'))], 'native' + suffix)
-for label, mode, suffix in (('control', 'control', ''), ('batch', 'batch', ''), ('noop', 'batch', '-noop')):
+cases = [('control', 'control', ''), ('batch', 'batch', ''), ('noop', 'batch', '-noop')]
+if a.kernel:
+    cases += [('kernel', 'kernel', ''), ('kernel-async', 'kernel', ''),
+              ('kernel-noop', 'kernel', '-noop')]
+for label, mode, suffix in cases:
     result = run([str(jdk / 'bin/java'), '-ea', '-Xverify:all',
          '-javaagent:' + str(agent) + '=' + mode + ',' + str(out / ('liblz4_stitch_copy' + suffix + '.so')),
          '-cp', str(agent) + ':' + str(engine) + ':' + str(spark / '*'),
-         'com.nvidia.spark.rapids.experiments.Lz4StitchCopyProbeTest'], 'test-' + label, check=False)
+         'com.nvidia.spark.rapids.experiments.Lz4StitchCopyProbeTest']
+         + (['async'] if label.endswith('async') else []), 'test-' + label, check=False)
     log = (out / ('test-' + label + '.log')).read_text()
-    if label == 'noop':
+    if label.endswith('noop'):
         assert result.returncode != 0 and 'STITCH_COPY_BYTES' in log, log[-2000:]
     else:
         assert result.returncode == 0 and 'STITCH_TESTS_PASSED' in log, log[-2000:]
         assert 'STITCH_COPY_TRANSFORM matched=true' in log, log[-2000:]
         if mode == 'batch':
             assert 'STITCH_BATCH_API_SUBMITTED copies=' in log
+        if mode == 'kernel':
+            assert 'STITCH_KERNEL_SUBMITTED copies=' in log
 manifest = {'engine_sha256': sha(engine), 'source_revision': subprocess.check_output(
     ['git', '-C', str(here), 'rev-parse', 'HEAD'], text=True).strip(),
     'source_dirty': bool(subprocess.check_output(['git', '-C', str(here), 'status', '--porcelain'], text=True)),
     'artifacts': {name: sha(out / name) for name in ('lz4-stitch-copy.jar', 'liblz4_stitch_copy.so')},
-    'gpu_tests_passed': True, 'noop_mutation_rejected': True, 'commands': commands,
+    'gpu_tests_passed': True, 'noop_mutation_rejected': True, 'kernel_tested': a.kernel,
+    'commands': commands,
     'limits': ['Only BatchedCompressor.stitchOutput changes; codec format, allocation and ownership are retained.',
                'Copies in this call site have disjoint destinations and no dependencies within the batch.',
-               'CUDA 13 runtime and driver support are required; unsupported calls fail explicitly.']}
+               'CUDA 13 runtime and driver support are required; unsupported calls fail explicitly.',
+               'The kernel prototype targets compute capability 12.0 and uses RMM-owned stream-ordered metadata.']}
 (out / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
 print(json.dumps({k:v for k,v in manifest.items() if k != 'commands'}, indent=2))

@@ -26,7 +26,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument('--mode', choices=('none', 'lz4', 'arena'), required=True)
-    parser.add_argument('--stitch-copy', choices=('batch',))
+    parser.add_argument('--stitch-copy', choices=('batch', 'kernel'))
     args = parser.parse_args()
     deployment = json.loads((args.work / 'evidence/deployment.json').read_text())
     suffix = args.mode + '-focused'

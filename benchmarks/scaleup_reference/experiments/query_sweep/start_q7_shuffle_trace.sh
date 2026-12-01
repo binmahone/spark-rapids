@@ -7,7 +7,7 @@ readonly thread=${2:?Owner thread}
 readonly mode=${3:?none, lz4, or arena}
 readonly stitch=${4:-}
 [[ "$mode" == none || "$mode" == lz4 || "$mode" == arena ]]
-[[ -z "$stitch" || ( "$stitch" == batch && "$mode" == lz4 ) ]]
+[[ -z "$stitch" || ( ( "$stitch" == batch || "$stitch" == kernel ) && "$mode" == lz4 ) ]]
 readonly here=$(cd "$(dirname "$0")" && pwd)
 readonly scratch=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["scratch_root"])' \
   "$work/evidence/deployment.json")
@@ -16,6 +16,9 @@ options=()
 if [[ -n "$stitch" ]]; then
   suffix+="-stitch-$stitch"
   options=(--stitch-copy "$stitch")
+  if [[ "$stitch" == kernel ]]; then
+    options+=(--stitch-artifacts lz4-stitch-copy-kernel)
+  fi
 fi
 readonly trace="$scratch/q7-shuffle-trace-$suffix"
 [[ ! -e "$trace" ]]

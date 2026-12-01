@@ -26,17 +26,18 @@ def normalized_plan(text):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--work', type=Path, required=True)
-    parser.add_argument('--round', choices=('initial', 'confirmation', 'stitch'), default='initial')
+    parser.add_argument('--round', choices=('initial', 'confirmation', 'stitch', 'kernel'), default='initial')
     args = parser.parse_args()
     profiles, plans, sql, rows = [], set(), set(), []
     labels = {'initial': ('A0', 'B0', 'C0', 'C1', 'B1', 'A1'),
               'confirmation': ('A2', 'B2', 'C2', 'C3', 'B3', 'A3'),
-              'stitch': ('D0', 'E0', 'F0', 'F1', 'E1', 'D1')}[args.round]
+              'stitch': ('D0', 'E0', 'F0', 'F1', 'E1', 'D1'),
+              'kernel': ('G0', 'H0', 'I0', 'I1', 'H1', 'G1')}[args.round]
     for label in labels:
         state = read(args.work / 'q7-shuffle' / label / 'state.json')
         assert state['status'] == 'completed'
         mode = state['mode']
-        if args.round == 'stitch' and mode != 'none':
+        if args.round in ('stitch', 'kernel') and mode != 'none':
             assert mode == 'lz4'
             assert len(state['stitch_copy_runtime_proof']) == 8
             mode += '-' + state['stitch_copy']['mode']
@@ -79,7 +80,9 @@ def main():
     assert len(plans) == 1, 'Normalized physical plans differ'
     assert all(p == profiles[0] for p in profiles), 'Uncontrolled configuration difference'
     means = {}
-    modes = ('none', 'lz4-control', 'lz4-batch') if args.round == 'stitch' else ('none', 'lz4', 'arena')
+    modes = ('none', 'lz4', 'arena')
+    if args.round in ('stitch', 'kernel'):
+        modes = ('none', 'lz4-control', 'lz4-' + ('batch' if args.round == 'stitch' else 'kernel'))
     for mode in modes:
         values = [r for r in rows if r['mode'] == mode and r['iteration'] == 2]
         assert len(values) == 2

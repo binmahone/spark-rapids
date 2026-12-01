@@ -63,6 +63,10 @@ def analyze(work, label):
                      'start_after_sql_start_seconds':
                          (info['Submission Time'] - execution['time']) / 1000,
                      'stage_wall_seconds': (info['Completion Time'] - info['Submission Time']) / 1000,
+                     'first_task_after_sql_start_seconds':
+                         (min(t['Task Info']['Launch Time'] for t in attempts) - execution['time']) / 1000,
+                     'last_task_after_sql_start_seconds':
+                         (max(t['Task Info']['Finish Time'] for t in attempts) - execution['time']) / 1000,
                      'task_duration_seconds': {'median': statistics.median(durations),
                                                'max': max(durations), 'sum': sum(durations)},
                      'executor_cpu_seconds_sum': sum(m.get('Executor CPU Time', 0) for m in metric) / 1e9,

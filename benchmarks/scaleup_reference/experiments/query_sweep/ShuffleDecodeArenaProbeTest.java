@@ -130,6 +130,7 @@ public final class ShuffleDecodeArenaProbeTest {
           metas[i] = BufferMeta.getRootAsBufferMeta(builder.dataBuffer());
         }
         BatchedLZ4Compressor compressor = new BatchedLZ4Compressor(65536, 16L << 20);
+        long allocationsBeforeDecode = ShuffleDecodeArenaProbe.counters()[2];
         try (CloseableArray<DeviceMemoryBuffer> compressed = CloseableArray.wrap(
             compressor.compress(inputs.release(), Cuda.DEFAULT_STREAM));
             BatchedNvcompLZ4Decompressor decoder = new BatchedNvcompLZ4Decompressor(
@@ -144,6 +145,8 @@ public final class ShuffleDecodeArenaProbeTest {
           verify(outputs.get(1), 1, sizes[1]);
           if (candidate) {
             require(ShuffleDecodeArenaProbe.counters()[0] == 1, "Candidate was not executed");
+            require(ShuffleDecodeArenaProbe.counters()[2] - allocationsBeforeDecode == 2,
+                "The production decoder did not use the expected bounded shared allocations");
             require(outputs.get(3).getAddress() % 256 == 0, "Decoded slice is misaligned");
           }
         }

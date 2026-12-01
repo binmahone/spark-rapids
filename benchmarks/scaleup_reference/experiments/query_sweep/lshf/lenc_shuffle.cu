@@ -22,6 +22,8 @@
 #include <cudf/column/column_factories.hpp>
 #include <cudf/column/column_view.hpp>
 #include <cudf/copying.hpp>
+#include <cudf/concatenate.hpp>
+#include <cudf/utilities/traits.hpp>
 #include <cudf/dictionary/dictionary_column_view.hpp>
 #include <cudf/dictionary/encode.hpp>
 #include <cudf/null_mask.hpp>
@@ -39,12 +41,38 @@
 #include <thrust/scan.h>
 
 #include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
 namespace rapids::jni::lenc {
 
 namespace {
+
+bool ablation_raw_payloads()
+{
+  static bool const enabled = [] {
+    auto const* value = std::getenv("LSHF_ABLATION_RAW");
+    CUDF_EXPECTS(value == nullptr || std::strcmp(value, "0") == 0 ||
+                 std::strcmp(value, "1") == 0, "Invalid LSHF_ABLATION_RAW");
+    return value != nullptr && value[0] == '1';
+  }();
+  return enabled;
+}
+
+bool ablation_separate_decode()
+{
+  static bool const enabled = [] {
+    auto const* value = std::getenv("LSHF_ABLATION_SEPARATE_DECODE");
+    CUDF_EXPECTS(value == nullptr || std::strcmp(value, "0") == 0 ||
+                 std::strcmp(value, "1") == 0, "Invalid LSHF_ABLATION_SEPARATE_DECODE");
+    return value != nullptr && value[0] == '1';
+  }();
+  return enabled;
+}
+
 
 constexpr uint32_t kKudoMagic   = 0x4B554430u;  // "KUD0"
 constexpr uint32_t kLshfMagic   = 0x4648534Cu;  // "LSHF"
@@ -1406,7 +1434,7 @@ std::pair<rmm::device_buffer, rmm::device_buffer> split_and_encode_shuffle_to_de
   }
 
   std::vector<uint32_t> batched_for_cols;
-  if (nrows > 0) {
+  if (nrows > 0 && !ablation_raw_payloads()) {
     for (uint32_t c = 0; c < ncols; ++c) {
       ColWork& w    = works[c];
       auto const cv = table.column(static_cast<cudf::size_type>(c));
@@ -1480,6 +1508,15 @@ std::pair<rmm::device_buffer, rmm::device_buffer> split_and_encode_shuffle_to_de
     ColWork& w    = works[c];
     auto const cv = table.column(static_cast<cudf::size_type>(c));
     if (nrows == 0 || w.enc == ShufEnc::FOR_BITPACK) { continue; }
+
+    if (ablation_raw_payloads() && cudf::is_fixed_width(cv.type())) {
+      w.elem_size = static_cast<uint32_t>(cudf::size_of(cv.type()));
+      w.enc = ShufEnc::RAW_FIXED;
+      for (size_t p = 0; p < n_parts; ++p) {
+        w.part_payload_sz[p] = static_cast<size_t>(h_part_len[p]) * w.elem_size;
+      }
+      continue;
+    }
 
     if (w.tid == cudf::type_id::FLOAT32 || w.tid == cudf::type_id::FLOAT64) {
       w.elem_size = static_cast<uint32_t>(cudf::size_of(cv.type()));
@@ -1605,10 +1642,10 @@ std::pair<rmm::device_buffer, rmm::device_buffer> split_and_encode_shuffle_to_de
         }
       };
 
-      if (was_dict32) {
+      if (was_dict32 && !ablation_raw_payloads()) {
         // Item 2: Zero-decode pass-through directly from Parquet/Vortex DICTIONARY32 -> DICT_BITPACK!
         pack_dict_view(cudf::dictionary_column_view(cv), nullptr);
-      } else if (nrows >= 256) {
+      } else if (nrows >= 256 && !ablation_raw_payloads()) {
         // Fast 2048-row cardinality probe: preserves 15x-30x DICT_BITPACK compression (4-8b/row vs
         // 32b/row offsets + chars in STRING_LZ4 -> saves 73 GB on NDS SF1000 / ~220 GB on SF3000!)
         // on low-card strings while skipping full-column sort on high-card strings!
@@ -1640,7 +1677,8 @@ std::pair<rmm::device_buffer, rmm::device_buffer> split_and_encode_shuffle_to_de
         static bool const bigram_or_fsst_opt_in = []() {
           char const* e1 = std::getenv("LENC_SHUF_BIGRAM");
           char const* e2 = std::getenv("LENC_SHUF_FSST");
-          return (e1 != nullptr && e1[0] == '1') || (e2 != nullptr && e2[0] == '1');
+          return !ablation_raw_payloads() &&
+            ((e1 != nullptr && e1[0] == '1') || (e2 != nullptr && e2[0] == '1'));
         }();
         w.h_str_base_off = 0;
         w.h_str_part_chars.assign(n_parts, 0);
@@ -1942,7 +1980,7 @@ std::pair<rmm::device_buffer, rmm::device_buffer> split_and_encode_shuffle_to_de
   // Item 3: ONE SINGLE batched nvCOMP LZ4 call across ALL FLOAT32/FLOAT64 & DECIMAL128 columns
   // (DECIMAL128 upper 8 sign-extension bytes compress 2x-3x via batched nvCOMP LZ4, unlocking Q67!)
   rmm::device_buffer d_all_lz4_comp;
-  {
+  if (!ablation_raw_payloads()) {
     struct Lz4Job {
       uint32_t c;
       size_t p;
@@ -2330,6 +2368,17 @@ std::pair<rmm::device_buffer, rmm::device_buffer> split_and_encode_shuffle_to_de
     }
   }
 
+  if (ablation_raw_payloads()) {
+    for (auto const& w : works) {
+      CUDF_EXPECTS(w.enc == ShufEnc::RAW_FIXED || w.enc == ShufEnc::RAW_STRING,
+                   "Raw ablation selected a compressed representation");
+    }
+  }
+  static std::atomic<bool> reported_encode{false};
+  if (nrows > 0 && !reported_encode.exchange(true)) {
+    std::fprintf(stderr, "LSHF_ABLATION_ENCODE raw=%d columns=%u rows=%u\n",
+                 int(ablation_raw_payloads()), ncols, nrows);
+  }
   stream.sync();
   return {std::move(d_data), std::move(d_offs)};
 }
@@ -2793,6 +2842,29 @@ std::unique_ptr<cudf::table> decode_lshf_device_buffers(
     d_src_all = d_dst;
   }
   stream.sync();
+  if (nbuf > 1) {
+    static std::atomic<bool> reported_decode{false};
+    if (!reported_decode.exchange(true)) {
+      std::fprintf(stderr, "LSHF_ABLATION_DECODE separate=%d frames=%zu\n",
+                   int(ablation_separate_decode()), nbuf);
+    }
+    if (ablation_separate_decode()) {
+      // Retain the same input staging and header transfer as the fused path.
+      // Materialize each decoded frame, then concatenate the resulting tables.
+      std::vector<std::unique_ptr<cudf::table>> decoded;
+      std::vector<cudf::table_view> views;
+      decoded.reserve(nbuf);
+      views.reserve(nbuf);
+      for (size_t i = 0; i < nbuf; ++i) {
+        int64_t const offsets[] = {0, static_cast<int64_t>(d_lens[i])};
+        decoded.push_back(assemble_and_decode_shuffle_impl(
+          nullptr, h_hdrs.data() + i * hdr_stride, hdr_stride, d_src_all + h_offs[i],
+          offsets, 1, col_types, stream, mr));
+        views.push_back(decoded.back()->view());
+      }
+      return cudf::concatenate(views, stream, mr);
+    }
+  }
   return assemble_and_decode_shuffle_impl(
     nullptr, h_hdrs.data(), hdr_stride, d_src_all, h_offs.data(), nbuf, col_types, stream, mr);
 }

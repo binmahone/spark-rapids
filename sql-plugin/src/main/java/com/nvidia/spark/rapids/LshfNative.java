@@ -28,7 +28,7 @@ public final class LshfNative {
   private static final AtomicLong INPUT_BUFFERS = new AtomicLong();
   static {
     NativeDepsLoader.loadNativeDeps();
-    System.load(System.getProperty("spark.rapids.lshf.library"));
+    System.load(System.getProperty("com.nvidia.rapids.lshf.library"));
     Runtime.getRuntime().addShutdownHook(new Thread(() -> System.err.println(
         "LSHF_COUNTS encode=" + ENCODE.get() + " decode=" + DECODE.get()
             + " inputBuffers=" + INPUT_BUFFERS.get()), "lshf-counters"));

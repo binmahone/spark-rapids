@@ -46,7 +46,7 @@ common=(-std=c++20 -O3 -DNDEBUG --extended-lambda --expt-relaxed-constexpr \
 set +e
 CUDA_VISIBLE_DEVICES=0 "$work/jdk17/bin/java" \
   -Dai.rapids.cudf.lib-native-dir="$sdk/lib" \
-  -Dspark.rapids.lshf.library="$out/liblshf-mutant.so" \
+  -Dcom.nvidia.rapids.lshf.library="$out/liblshf-mutant.so" \
   -cp "$tested/classes:$work/artifacts/decimal-null-copy/cudf-spark_2.12-26.12.0-SNAPSHOT-cuda13.jar:$work/spark-venv/lib/python3.10/site-packages/pyspark/jars/*" \
   com.nvidia.spark.rapids.LshfNativeTest pool > "$out/test.log" 2>&1
 code=$?

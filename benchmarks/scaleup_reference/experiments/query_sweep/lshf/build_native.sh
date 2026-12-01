@@ -62,7 +62,7 @@ mkdir -p "$out/classes"
   "$repo/sql-plugin/src/main/java/com/nvidia/spark/rapids/LshfNative.java" "$here/LshfNativeTest.java"
 for allocator in pool async; do
   CUDA_VISIBLE_DEVICES=0 "$work/jdk17/bin/java" \
-    -Dai.rapids.cudf.lib-native-dir="$sdk/lib" -Dspark.rapids.lshf.library="$out/liblshf.so" \
+    -Dai.rapids.cudf.lib-native-dir="$sdk/lib" -Dcom.nvidia.rapids.lshf.library="$out/liblshf.so" \
     -cp "$out/classes:$engine:$work/spark-venv/lib/python3.10/site-packages/pyspark/jars/*" \
     com.nvidia.spark.rapids.LshfNativeTest "$allocator" \
     2>&1 | tee "$out/test-$allocator.log"

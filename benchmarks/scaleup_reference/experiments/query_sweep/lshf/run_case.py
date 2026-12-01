@@ -62,7 +62,7 @@ for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGALRM):
 signal.alarm(1800)
 try:
     options = '-Dai.rapids.cudf.lib-native-dir=' + str(a.work / 'native-concat/lib')
-    options += ' -Dspark.rapids.lshf.library=' + str(library)
+    options += ' -Dcom.nvidia.rapids.lshf.library=' + str(library)
     run, result = launch_group(a.work, 'lshf-' + a.label, 0, [selected], {
         'spark.rapids.sql.reader.kvikio.numThreads': '32',
         'spark.rapids.sql.metrics.level': 'DEBUG',

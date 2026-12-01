@@ -76,6 +76,8 @@ def main():
                     f'and start<? {extra}', (pid, start, end)))
             kernels = intervals('CUPTI_ACTIVITY_KIND_KERNEL')
             h2d = intervals('CUPTI_ACTIVITY_KIND_MEMCPY', 'and copyKind=1')
+            copies_all = intervals('CUPTI_ACTIVITY_KIND_MEMCPY')
+            combined_all = merged(kernels + copies_all)
             combined = merged(kernels + h2d)
             overlap = duration(kernels) + duration(h2d) - duration(combined)
             streams = db.execute('select streamId,count(*),sum(bytes) '
@@ -85,6 +87,9 @@ def main():
             rows.append({'global_pid': pid, 'h2d_stream_counts_bytes': streams,
                          'kernel_union_seconds': duration(kernels),
                          'h2d_union_seconds': duration(h2d),
+                         'all_copy_union_seconds': duration(copies_all),
+                         'kernel_or_copy_union_seconds': duration(combined_all),
+                         'neither_kernel_nor_any_copy_seconds': (end-start)/1e9-duration(combined_all),
                          'h2d_kernel_overlap_seconds': overlap,
                          'h2d_without_kernel_seconds': duration(h2d) - overlap,
                          'neither_kernel_nor_h2d_seconds': (end-start)/1e9-duration(combined)})

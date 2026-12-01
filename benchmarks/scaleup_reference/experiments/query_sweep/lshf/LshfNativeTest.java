@@ -18,7 +18,7 @@
 package com.nvidia.spark.rapids;
 
 import ai.rapids.cudf.*;
-import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -98,7 +98,7 @@ public final class LshfNativeTest {
       for (int n : new int[]{0, 1, 31, 32, 33, 255, 256, 257, 4097}) {
         String[] strings = new String[n]; Integer[] ints = new Integer[n];
         Short[] shorts = new Short[n]; Long[] longs = new Long[n];
-        Double[] floats = new Double[n]; java.math.BigInteger[] decimals = new java.math.BigInteger[n];
+        Double[] floats = new Double[n]; BigInteger[] decimals = new BigInteger[n];
         for (int i = 0; i < n; ++i) {
           if (i % 7 == 1) { continue; }
           strings[i] = i % 11 == 0 ? "" : "value-" + (i % 3);
@@ -107,7 +107,7 @@ public final class LshfNativeTest {
           longs[i] = i % 2 == 0 ? Long.MIN_VALUE + i : Long.MAX_VALUE - i;
           floats[i] = new double[]{-0.0, 0.0, Double.NaN, Double.POSITIVE_INFINITY,
               Double.NEGATIVE_INFINITY, 0.125, 123.45}[i % 7];
-          decimals[i] = new java.math.BigInteger("1234567890123456789012").add(java.math.BigInteger.valueOf(i));
+          decimals[i] = new BigInteger("1234567890123456789012").add(BigInteger.valueOf(i));
         }
         try (ColumnVector c0 = ColumnVector.fromStrings(strings);
              ColumnVector c1 = ColumnVector.fromBoxedInts(ints);

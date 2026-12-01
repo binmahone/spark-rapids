@@ -64,6 +64,7 @@ def stages(events, query):
             ts = attempts[stage]
             assert len(ts) == s['Number of Tasks']
             durations = [(t['Task Info']['Finish Time'] - t['Task Info']['Launch Time'])/1000 for t in ts]
+            launches = sorted((t['Task Info']['Launch Time']-event['time'])/1000 for t in ts)
             metrics = [t['Task Metrics'] for t in ts]
             gpu = Counter()
             tails = []
@@ -87,6 +88,11 @@ def stages(events, query):
                 'wall_s':(s['Completion Time']-s['Submission Time'])/1000,
                 'last_task_finish_s':(max(t['Task Info']['Finish Time'] for t in ts)-event['time'])/1000,
                 'median_task_s':statistics.median(durations), 'max_task_s':max(durations),
+                'first_task_start_s':launches[0],
+                'median_task_start_s':statistics.median(launches),
+                'p90_task_start_s':launches[min(len(launches)-1, int(len(launches)*0.9))],
+                'last_task_start_s':launches[-1],
+                'cumulative_task_duration_s':sum(durations),
                 'gpu_metrics':dict(gpu),
                 'last_tasks':sorted(tails,key=lambda t:t['finish_s'],reverse=True)[:8],
                 'input_bytes':sum(m.get('Input Metrics',{}).get('Bytes Read',0) for m in metrics),

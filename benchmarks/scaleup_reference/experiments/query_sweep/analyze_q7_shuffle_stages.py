@@ -16,6 +16,7 @@ def analyze(work, label):
     profile = json.loads((app / 'profile.json').read_text())
     roots, executions, stages = defaultdict(set), {}, {}
     tasks = defaultdict(list)
+    submitted = set()
     events = Path(profile['spark.eventLog.dir'].removeprefix('file://'))
     for path in sorted(events.iterdir()):
         if not path.is_file() or path.name.startswith('.'):
@@ -31,6 +32,8 @@ def analyze(work, label):
                 if root is not None:
                     for stage in event['Stage IDs']:
                         roots[stage].add(str(root))
+            elif kind == 'SparkListenerStageSubmitted':
+                submitted.add(event['Stage Info']['Stage ID'])
             elif kind == 'SparkListenerStageCompleted':
                 info = event['Stage Info']
                 assert info['Stage Attempt ID'] == 0, 'Stage retries need explicit attribution'
@@ -41,10 +44,15 @@ def analyze(work, label):
     root, execution = next((key, value) for key, value in executions.items()
                            if value.get('description') == 'q7-iteration2')
     rows = []
+    unsubmitted = []
     for stage, owners in sorted(roots.items()):
         if root not in owners:
             continue
         assert owners == {root}, 'A stage belongs to multiple root executions'
+        if stage not in stages:
+            assert stage not in submitted and not tasks[stage], 'An executing stage did not finish'
+            unsubmitted.append(stage)
+            continue
         info = stages[stage]
         attempts = tasks[stage]
         durations = [(t['Task Info']['Finish Time'] - t['Task Info']['Launch Time']) / 1000
@@ -66,7 +74,7 @@ def analyze(work, label):
                          'Local Bytes Read', 0) for m in metric)})
     assert rows
     return {'label': label, 'mode': state['mode'], 'stitch_copy': state.get('stitch_copy', {}).get('mode'),
-            'stages': rows}
+            'stages': rows, 'job_listed_but_unsubmitted_stage_ids': unsubmitted}
 
 
 def main():

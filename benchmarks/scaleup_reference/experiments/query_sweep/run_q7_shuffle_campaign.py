@@ -85,6 +85,8 @@ def main():
                 assert 'SHUFFLE_DECODE_ARENA_TRANSFORM mode=' + expected + ' matched=true' in content
                 executed = 'SHUFFLE_DECODE_ARENA_EXECUTED' in content
                 assert executed == (args.mode == 'arena'), str(stderr)
+                if args.mode == 'arena':
+                    assert 'SHUFFLE_DECODE_ARENA_SHARED buffers=' in content, str(stderr)
                 proof.append({'path': str(stderr), 'sha256': sha(stderr), 'executed': executed,
                               'counters': re.findall(r'SHUFFLE_DECODE_ARENA_COUNTS[^\n]*', content)})
             assert len(proof) == 8

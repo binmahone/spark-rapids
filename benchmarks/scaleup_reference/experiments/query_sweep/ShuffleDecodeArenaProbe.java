@@ -30,6 +30,7 @@ public final class ShuffleDecodeArenaProbe {
   private static final String SELF = "com/nvidia/spark/rapids/experiments/ShuffleDecodeArenaProbe";
   private static final long ALIGNMENT = 256;
   private static final AtomicBoolean FIRST = new AtomicBoolean();
+  private static final AtomicBoolean SHARED = new AtomicBoolean();
   private static final LongAdder CALLS = new LongAdder();
   private static final LongAdder BUFFERS = new LongAdder();
   private static final LongAdder ALLOCATIONS = new LongAdder();
@@ -153,6 +154,10 @@ public final class ShuffleDecodeArenaProbe {
             for (int i = group.start; i < group.end; i++) {
               output.set(i, backing.slice(offset, sizes[i]));
               offset += aligned(sizes[i]);
+            }
+            if (SHARED.compareAndSet(false, true)) {
+              System.err.println("SHUFFLE_DECODE_ARENA_SHARED buffers=" + (group.end - group.start)
+                  + " bytes=" + group.bytes);
             }
           }
         }

@@ -105,9 +105,15 @@ def stages(events, query):
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument('--work', type=Path, required=True)
 p.add_argument('--partial', action='store_true')
+p.add_argument('--diagnostic-case', action='append', default=[],
+               help='Retain a documented failed-task application outside clean timing statistics')
 a = p.parse_args()
 area = a.work / 'lshf-ablation'
+diagnostic_cases = set(a.diagnostic_case)
+task_end_audit = read(area/'task-end-audit.json') if diagnostic_cases else []
+assert diagnostic_cases == {item['label'] for item in task_end_audit}
 states = [(path, read(path)) for path in sorted(area.glob('q*-*/state.json'))]
+assert diagnostic_cases <= {path.parent.name for path, _ in states}
 if not a.partial:
     assert (area/'campaign.exit').read_text().strip() == '0'
     assert len(states) == 26 and all(s['status']=='completed' for _,s in states)
@@ -141,8 +147,13 @@ for path, state in states:
                     'spark.rapids.sql.optimizer.joinReorder.enabled'):
         common.pop(setting,None)
     common_profiles[query].append(common)
+    diagnostic = path.parent.name in diagnostic_cases
     stage_rows.append({'label':path.parent.name,'query':query,'variant':state['variant'],
-                       'mode':state['mode'],'iterations':stages(events,query)})
+                       'mode':state['mode'],
+                       'clean_performance_sample':not diagnostic,
+                       'task_failures':[item for item in task_end_audit
+                                        if item['label']==path.parent.name],
+                       'iterations':{} if diagnostic else stages(events,query)})
     for sample in state['result']['samples']:
         assert sample['validation']['status']=='passed'
         plan = (app/f'q{query}-iteration{sample["iteration"]}.executed.txt').read_text()
@@ -155,6 +166,7 @@ for path, state in states:
             return operators[node].get(key,0)
         row = {'label':path.parent.name,'query':query,'variant':state['variant'],
             'mode':state['mode'],'iteration':sample['iteration'],
+            'clean_performance_sample':not diagnostic,
             'query_s':sample['sql_seconds'],'cleanup_s':sample['cleanup_seconds'],
             'total_s':sample['sql_plus_cleanup_seconds'],
             'partition_task_s':total('GpuColumnarExchange','opTimeNewShuffleWrite_exSemWait')/1e9,
@@ -177,7 +189,7 @@ summary = {}
 for query,variant in sorted(plans):
     for mode in ('lz4','none','raw_separate','raw_fused','encoded_separate','full','frozen'):
         values = [r for r in rows if (r['query'],r['variant'],r['mode'],r['iteration']) ==
-                  (query,variant,mode,2)]
+                  (query,variant,mode,2) and r['clean_performance_sample']]
         if not values:
             continue
         entry = {'observations':len(values),
@@ -207,11 +219,15 @@ for query,variant in sorted(plans):
         'legacy_none_to_raw_separate_unattributed_path_difference_s':values['none']-values['raw_separate'],
         'frozen_to_full_control_s':values['frozen']-values['full']}
 result = {'complete':not a.partial,'rows':rows,'stages':stage_rows,
+    'diagnostic_cases':sorted(diagnostic_cases),
+    'task_end_audit':task_end_audit,
+    'clean_actions':sum(r['clean_performance_sample'] for r in rows),
     'second_action_summary':summary,'conditional_effects':effects,
     'plan_sha256':{f'q{q}/{v}':list(h)[0] for (q,v),h in plans.items()},
     'sql_sha256':{f'q{q}/{v}':list(h)[0] for (q,v),h in sqls.items()},
     'configuration_parity_except_ablation_controls':True,
     'limits':['Compression benefit includes encoding, transport, decode, and memory-pressure changes.',
+              'Explicit diagnostic applications retain raw results but are excluded from clean timing means and stage comparisons.',
               'Separate decode keeps the same input staging and header transfer, but materializes each frame before concatenation.',
               'Legacy-none versus raw-separate changes multiple format and materialization details; it does not isolate contiguousSplit.',
               'Conditional effects can interact and are not unique additive percentages.',

@@ -34,8 +34,10 @@ w=pathlib.Path(sys.argv[1])
 assert json.loads((w/'evidence/owner.json').read_text())['thread_id']==sys.argv[2]
 assert not subprocess.check_output(['nvidia-smi','--query-compute-apps=pid','--format=csv,noheader'],text=True).strip()
 assert json.loads((w/'native-concat/sdk-manifest.json').read_text())['cudf_revision']=='5a2cad06ba5ef1b77a5cc3f1fc61fc0cee5bf57c'
+digest=hashlib.sha256()
 with (w/'native-concat/lib/libcudf.so').open('rb') as f:
- assert hashlib.file_digest(f,'sha256').hexdigest()=='8a07e08432d9afbe80d1db24c69ce67e9a05048c703f7d65a1514dfc5620e9a3'
+ for block in iter(lambda:f.read(8*1024*1024),b''): digest.update(block)
+assert digest.hexdigest()=='8a07e08432d9afbe80d1db24c69ce67e9a05048c703f7d65a1514dfc5620e9a3'
 CHECK
 readonly cuda=/usr/local/cuda-13.1
 common=(-std=c++20 -O3 -DNDEBUG --extended-lambda --expt-relaxed-constexpr \
@@ -83,7 +85,10 @@ for raw in (0,1):
    assert 'LSHF_ROUNDTRIP_PASSED cases=20' in log
    assert f'LSHF_ABLATION_ENCODE raw={raw}' in log
    assert f'LSHF_ABLATION_DECODE separate={separate}' in log
-with (out/'liblshf.so').open('rb') as f: digest=hashlib.file_digest(f,'sha256').hexdigest()
+hasher=hashlib.sha256()
+with (out/'liblshf.so').open('rb') as f:
+ for block in iter(lambda:f.read(8*1024*1024),b''): hasher.update(block)
+digest=hasher.hexdigest()
 record={'source_revision':subprocess.check_output(['git','-C',str(repo),'rev-parse','HEAD'],text=True).strip(),
  'native_sha256':digest,'roundtrip_cases':160,'raw_values':[0,1],'separate_decode_values':[0,1],
  'allocators':['pool','async'],'engine_unchanged':True}

@@ -29,6 +29,7 @@ def main():
     parser.add_argument('--arena-bytes', type=int, default=64 * 1024 * 1024)
     parser.add_argument('--nvtx', action='store_true', help='Enable ranges for a separate diagnostic capture')
     parser.add_argument('--focused-nvtx', action='store_true')
+    parser.add_argument('--stitch-copy', choices=('control', 'batch'))
     args = parser.parse_args()
     assert re.fullmatch(r'[A-Za-z0-9_-]+', args.label)
     owner = read(args.work / 'evidence/owner.json')
@@ -64,6 +65,17 @@ def main():
         options = None if args.mode == 'none' else (
             '-javaagent:' + str(agent) + '=' + ('arena' if args.mode == 'arena' else 'control')
             + ',' + str(args.arena_bytes))
+        if args.stitch_copy:
+            assert args.mode in ('lz4', 'arena')
+            stitch = args.work / 'lz4-stitch-copy'
+            stitch_manifest = read(stitch / 'manifest.json')
+            assert stitch_manifest['gpu_tests_passed'] and stitch_manifest['noop_mutation_rejected']
+            assert not stitch_manifest['source_dirty']
+            for name, digest in stitch_manifest['artifacts'].items():
+                assert sha(stitch / name) == digest
+            options = (options or '') + ' -javaagent:' + str(stitch / 'lz4-stitch-copy.jar')
+            options += '=' + args.stitch_copy + ',' + str(stitch / 'liblz4_stitch_copy.so')
+            state['stitch_copy'] = {'mode': args.stitch_copy, 'manifest': stitch_manifest}
         if args.focused_nvtx:
             assert args.nvtx
             focused = args.work / 'focused-nvtx'
@@ -110,6 +122,17 @@ def main():
                 focused_proof.append({'path': str(stderr), 'sha256': sha(stderr)})
             assert len(focused_proof) == 8
             state['focused_nvtx_runtime_proof'] = focused_proof
+        if args.stitch_copy:
+            scratch = Path(read(args.work / 'evidence/deployment.json')['scratch_root'])
+            stitch_proof = []
+            for stderr in (scratch / run.name / 'suite').glob('worker-*/work/*/*/stderr'):
+                content = stderr.read_text()
+                assert 'STITCH_COPY_TRANSFORM matched=true' in content
+                assert 'STITCH_COPY_EXECUTED mode=' + args.stitch_copy + ' copies=' in content
+                assert ('STITCH_BATCH_API_SUBMITTED copies=' in content) == (args.stitch_copy == 'batch')
+                stitch_proof.append({'path': str(stderr), 'sha256': sha(stderr)})
+            assert len(stitch_proof) == 8
+            state['stitch_copy_runtime_proof'] = stitch_proof
         state['status'] = 'completed'
     except BaseException as error:
         state.update(status='failed', error=repr(error))

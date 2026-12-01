@@ -2844,10 +2844,6 @@ std::unique_ptr<cudf::table> decode_lshf_device_buffers(
   stream.sync();
   if (nbuf > 1) {
     static std::atomic<bool> reported_decode{false};
-    if (!reported_decode.exchange(true)) {
-      std::fprintf(stderr, "LSHF_ABLATION_DECODE separate=%d frames=%zu\n",
-                   int(ablation_separate_decode()), nbuf);
-    }
     if (ablation_separate_decode()) {
       // Retain the same input staging and header transfer as the fused path.
       // Materialize each decoded frame, then concatenate the resulting tables.
@@ -2862,7 +2858,14 @@ std::unique_ptr<cudf::table> decode_lshf_device_buffers(
           offsets, 1, col_types, stream, mr));
         views.push_back(decoded.back()->view());
       }
-      return cudf::concatenate(views, stream, mr);
+      auto result = cudf::concatenate(views, stream, mr);
+      if (!reported_decode.exchange(true)) {
+        std::fprintf(stderr, "LSHF_ABLATION_DECODE separate=1 frames=%zu\n", nbuf);
+      }
+      return result;
+    }
+    if (!reported_decode.exchange(true)) {
+      std::fprintf(stderr, "LSHF_ABLATION_DECODE separate=0 frames=%zu\n", nbuf);
     }
   }
   return assemble_and_decode_shuffle_impl(

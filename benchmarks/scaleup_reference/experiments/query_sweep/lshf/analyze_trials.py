@@ -11,7 +11,7 @@
 # limitations under the License.
 """Compare query and cumulative operator time only after configuration and plan checks."""
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 import hashlib
 import json
 from pathlib import Path
@@ -21,7 +21,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from analyze_q7_shuffle_campaign import normalized_plan
-from analyze_sweep import task_metrics
+from analyze_sweep import gpu_accumulator, task_metrics
 
 def read(path):
     return json.loads(path.read_text())
@@ -65,11 +65,30 @@ def stages(events, query):
             assert len(ts) == s['Number of Tasks']
             durations = [(t['Task Info']['Finish Time'] - t['Task Info']['Launch Time'])/1000 for t in ts]
             metrics = [t['Task Metrics'] for t in ts]
+            gpu = Counter()
+            tails = []
+            for t in ts:
+                counters = Counter()
+                for accumulator in t['Task Info'].get('Accumulables', []):
+                    if 'Update' in accumulator:
+                        parsed = gpu_accumulator(accumulator.get('Name'), accumulator['Update'])
+                        if parsed:
+                            counters[parsed[0]] += parsed[1]
+                gpu.update(counters)
+                info_task = t['Task Info']
+                tails.append({'task':info_task['Index'], 'executor':info_task['Executor ID'],
+                    'start_s':(info_task['Launch Time']-event['time'])/1000,
+                    'finish_s':(info_task['Finish Time']-event['time'])/1000,
+                    'duration_s':(info_task['Finish Time']-info_task['Launch Time'])/1000,
+                    'gpu_metrics':dict(counters),
+                    'memory_spilled_bytes':t['Task Metrics'].get('Memory Bytes Spilled',0)})
             rows.append({'stage':stage, 'parents':s['Parent IDs'], 'tasks':len(ts),
                 'start_s':(s['Submission Time']-event['time'])/1000,
                 'wall_s':(s['Completion Time']-s['Submission Time'])/1000,
                 'last_task_finish_s':(max(t['Task Info']['Finish Time'] for t in ts)-event['time'])/1000,
                 'median_task_s':statistics.median(durations), 'max_task_s':max(durations),
+                'gpu_metrics':dict(gpu),
+                'last_tasks':sorted(tails,key=lambda t:t['finish_s'],reverse=True)[:8],
                 'input_bytes':sum(m.get('Input Metrics',{}).get('Bytes Read',0) for m in metrics),
                 'write_bytes':sum(m.get('Shuffle Write Metrics',{}).get('Shuffle Bytes Written',0) for m in metrics)})
         result[str(iteration)] = rows

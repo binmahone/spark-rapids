@@ -28,6 +28,7 @@ def main():
     parser.add_argument('--mode', choices=['none', 'lz4', 'arena'], required=True)
     parser.add_argument('--arena-bytes', type=int, default=64 * 1024 * 1024)
     parser.add_argument('--nvtx', action='store_true', help='Enable ranges for a separate diagnostic capture')
+    parser.add_argument('--focused-nvtx', action='store_true')
     args = parser.parse_args()
     assert re.fullmatch(r'[A-Za-z0-9_-]+', args.label)
     owner = read(args.work / 'evidence/owner.json')
@@ -63,6 +64,14 @@ def main():
         options = None if args.mode == 'none' else (
             '-javaagent:' + str(agent) + '=' + ('arena' if args.mode == 'arena' else 'control')
             + ',' + str(args.arena_bytes))
+        if args.focused_nvtx:
+            assert args.nvtx
+            focused = args.work / 'focused-nvtx'
+            focused_manifest = read(focused / 'manifest.json')
+            assert focused_manifest['tests_passed'] and not focused_manifest['source_dirty']
+            assert sha(focused / 'focused-nvtx.jar') == focused_manifest['agent_sha256']
+            options = (options or '') + ' -javaagent:' + str(focused / 'focused-nvtx.jar')
+            state['focused_nvtx_agent'] = focused_manifest
         run, result = launch_group(args.work, 'q7-shuffle-' + args.label, 0, [selected], {
             'spark.rapids.sql.reader.kvikio.numThreads': '32',
             'spark.rapids.sql.metrics.level': 'DEBUG',
@@ -91,6 +100,16 @@ def main():
                               'counters': re.findall(r'SHUFFLE_DECODE_ARENA_COUNTS[^\n]*', content)})
             assert len(proof) == 8
             state['runtime_proof'] = proof
+        if args.focused_nvtx:
+            scratch = Path(read(args.work / 'evidence/deployment.json')['scratch_root'])
+            focused_proof = []
+            for stderr in (scratch / run.name / 'suite').glob('worker-*/work/*/*/stderr'):
+                content = stderr.read_text()
+                assert 'FOCUSED_NVTX_TRANSFORM class=ai/rapids/cudf/NvtxRange matched=true' in content
+                assert 'FOCUSED_NVTX_SELECTED name=' in content
+                focused_proof.append({'path': str(stderr), 'sha256': sha(stderr)})
+            assert len(focused_proof) == 8
+            state['focused_nvtx_runtime_proof'] = focused_proof
         state['status'] = 'completed'
     except BaseException as error:
         state.update(status='failed', error=repr(error))

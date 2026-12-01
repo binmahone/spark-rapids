@@ -28,8 +28,8 @@ def main():
     parser.add_argument('--mode', choices=('none', 'lz4', 'arena'), required=True)
     args = parser.parse_args()
     deployment = json.loads((args.work / 'evidence/deployment.json').read_text())
-    trace = Path(deployment['scratch_root']) / ('q7-shuffle-trace-' + args.mode)
-    state = json.loads((args.work / 'q7-shuffle' / ('trace-' + args.mode) / 'state.json').read_text())
+    trace = Path(deployment['scratch_root']) / ('q7-shuffle-trace-' + args.mode + '-focused')
+    state = json.loads((args.work / 'q7-shuffle' / ('trace-' + args.mode + '-focused') / 'state.json').read_text())
     assert state['status'] == 'completed' and state['diagnostic_nvtx']
     assert (trace / 'exit').read_text().strip() == '0'
     app = Path(state['run']) / 'applications/suite'

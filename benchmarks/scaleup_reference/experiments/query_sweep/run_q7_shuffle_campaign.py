@@ -27,6 +27,7 @@ def main():
     parser.add_argument('--label', required=True)
     parser.add_argument('--mode', choices=['none', 'lz4', 'arena'], required=True)
     parser.add_argument('--arena-bytes', type=int, default=64 * 1024 * 1024)
+    parser.add_argument('--nvtx', action='store_true', help='Enable ranges for a separate diagnostic capture')
     args = parser.parse_args()
     assert re.fullmatch(r'[A-Za-z0-9_-]+', args.label)
     owner = read(args.work / 'evidence/owner.json')
@@ -38,7 +39,7 @@ def main():
     assert int(Path('/sys/kernel/mm/lru_gen/enabled').read_text().strip(), 0) == 7
     probe = args.work / 'shuffle-decode-arena'
     manifest = read(probe / 'manifest.json')
-    assert manifest['gpu_tests_passed']
+    assert manifest['gpu_tests_passed'] and not manifest['source_dirty']
     agent = probe / 'shuffle-decode-arena.jar'
     assert sha(agent) == manifest['agent_sha256']
     directory = args.work / 'q7-shuffle' / args.label
@@ -47,7 +48,8 @@ def main():
     selected = replace(q7, overrides={**controls()[7].overrides, **q7.overrides,
                                       'spark.rapids.sql.join.hashTable.reuse': 'false'})
     state = {'status': 'running', 'owner': owner, 'mode': args.mode,
-             'agent': manifest, 'started_unix_ns': time.time_ns(), 'arena_bytes': args.arena_bytes}
+             'agent': manifest, 'started_unix_ns': time.time_ns(), 'arena_bytes': args.arena_bytes,
+             'diagnostic_nvtx': args.nvtx}
     write(directory / 'state.json', state)
 
     def interrupt(signum, frame):
@@ -69,7 +71,7 @@ def main():
             'spark.rapids.sql.format.parquet.hybridScan.maxH2DPackSize': '32m',
             'spark.rapids.shuffle.ucx.bounceBuffers.size': '4m'},
             experimental_engine=args.work / 'artifacts/decimal-null-copy',
-            diagnostic_jvm_options=options)
+            diagnostic_jvm_options=options, diagnostic_nvtx=args.nvtx)
         state.update(run=str(run), result=result)
         assert result['status'] == 'completed' and result['driver_exit_code'] == 0
         assert [(s['query'], s['iteration']) for s in result['samples']] == [(7, 1), (7, 2)]

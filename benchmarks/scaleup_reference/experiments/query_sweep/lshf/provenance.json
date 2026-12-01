@@ -1,0 +1,14 @@
+{
+  "spark_prototype": "thirtiseven/spark-rapids@34228f367b5f0ced4310635298aa9603d5f8b14b",
+  "jni_prototype": "thirtiseven/spark-rapids-jni@5db5f0c2051bf432ae4d6a58f7899621b182c0cf",
+  "frozen_engine": "cac64336424d02a38f3421e577783bb8bd170749",
+  "scope": "UCX shuffle only; original Parquet, optimizer and queries retained",
+  "initial_fixes": [
+    "INT16 slice offset",
+    "unsigned FOR delta subtraction",
+    "UCX 4096-row/128-KiB admission and explicit supported types",
+    "JNI partial allocation ownership",
+    "mixed decode exception ownership"
+  ],
+  "upstream_native_sha256": "9dbcf6ab68ae079846125c0aeab4f69ea9b2a91f85972ba3ea4caa34a8874639"
+}

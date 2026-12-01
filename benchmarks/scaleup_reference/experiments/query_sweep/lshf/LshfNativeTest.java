@@ -1,3 +1,18 @@
+/*
+ * Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+ * 
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ * 
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ * 
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 /* Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES.
  * Licensed under the Apache License, Version 2.0. */
 package com.nvidia.spark.rapids;
@@ -83,7 +98,7 @@ public final class LshfNativeTest {
       for (int n : new int[]{0, 1, 31, 32, 33, 255, 256, 257, 4097}) {
         String[] strings = new String[n]; Integer[] ints = new Integer[n];
         Short[] shorts = new Short[n]; Long[] longs = new Long[n];
-        Double[] floats = new Double[n]; BigDecimal[] decimals = new BigDecimal[n];
+        Double[] floats = new Double[n]; java.math.BigInteger[] decimals = new java.math.BigInteger[n];
         for (int i = 0; i < n; ++i) {
           if (i % 7 == 1) { continue; }
           strings[i] = i % 11 == 0 ? "" : "value-" + (i % 3);
@@ -92,14 +107,14 @@ public final class LshfNativeTest {
           longs[i] = i % 2 == 0 ? Long.MIN_VALUE + i : Long.MAX_VALUE - i;
           floats[i] = new double[]{-0.0, 0.0, Double.NaN, Double.POSITIVE_INFINITY,
               Double.NEGATIVE_INFINITY, 0.125, 123.45}[i % 7];
-          decimals[i] = new BigDecimal("12345678901234567890.12").add(BigDecimal.valueOf(i));
+          decimals[i] = new java.math.BigInteger("1234567890123456789012").add(java.math.BigInteger.valueOf(i));
         }
         try (ColumnVector c0 = ColumnVector.fromStrings(strings);
              ColumnVector c1 = ColumnVector.fromBoxedInts(ints);
              ColumnVector c2 = ColumnVector.fromBoxedShorts(shorts);
              ColumnVector c3 = ColumnVector.fromBoxedLongs(longs);
              ColumnVector c4 = ColumnVector.fromBoxedDoubles(floats);
-             ColumnVector c5 = ColumnVector.fromDecimals(decimals);
+             ColumnVector c5 = ColumnVector.decimalFromBigInt(-2, decimals);
              Table t = new Table(c0,c1,c2,c3,c4,c5)) {
           roundTrip(t, new int[]{});
           roundTrip(t, new int[]{0, n / 3, n / 3, n});

@@ -1,10 +1,29 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# 
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+# 
+#     http://www.apache.org/licenses/LICENSE-2.0
+# 
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
 set -euo pipefail
 readonly work=${1:?Prepared work}
 readonly thread=${2:?Owner thread}
 readonly here=$(cd "$(dirname "$0")" && pwd)
 readonly out="$work/lshf-native"
 mkdir -p "$out"
+if [[ -f "$out/build.exit" ]]; then
+  previous="$out/attempt-$(date -u +%Y%m%dT%H%M%SZ)"
+  mkdir "$previous"
+  mv "$out/build.log" "$out/build.exit" "$previous/"
+  for log in "$out"/test-*.log; do [[ ! -f "$log" ]] || mv "$log" "$previous/"; done
+fi
 exec > >(tee "$out/build.log") 2>&1
 trap 'code=$?; printf "%s\n" "$code" > "$out/build.exit"' EXIT
 python3 "$here/../prepare_native_concat.py" --work "$work" --thread-id "$thread" \
@@ -44,7 +63,8 @@ mkdir -p "$out/classes"
 for allocator in pool async; do
   CUDA_VISIBLE_DEVICES=0 "$work/jdk17/bin/java" \
     -Dai.rapids.cudf.lib-native-dir="$sdk/lib" -Dspark.rapids.lshf.library="$out/liblshf.so" \
-    -cp "$out/classes:$engine" com.nvidia.spark.rapids.LshfNativeTest "$allocator" \
+    -cp "$out/classes:$engine:$work/spark-venv/lib/python3.10/site-packages/pyspark/jars/*" \
+    com.nvidia.spark.rapids.LshfNativeTest "$allocator" \
     2>&1 | tee "$out/test-$allocator.log"
 done
 sha256sum "$out/liblshf.so" "$out/nvcomp.tar.xz" > "$out/artifacts.sha256"

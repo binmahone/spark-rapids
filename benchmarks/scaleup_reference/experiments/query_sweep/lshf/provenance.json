@@ -1,4 +1,5 @@
 {
+  "_license": "Copyright (c) 2026, NVIDIA CORPORATION & AFFILIATES. All rights reserved.\n\nLicensed under the Apache License, Version 2.0 (the \"License\");\nyou may not use this file except in compliance with the License.\nYou may obtain a copy of the License at\n\n    http://www.apache.org/licenses/LICENSE-2.0\n\nUnless required by applicable law or agreed to in writing, software\ndistributed under the License is distributed on an \"AS IS\" BASIS,\nWITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\nSee the License for the specific language governing permissions and\nlimitations under the License.\n",
   "spark_prototype": "thirtiseven/spark-rapids@34228f367b5f0ced4310635298aa9603d5f8b14b",
   "jni_prototype": "thirtiseven/spark-rapids-jni@5db5f0c2051bf432ae4d6a58f7899621b182c0cf",
   "frozen_engine": "cac64336424d02a38f3421e577783bb8bd170749",

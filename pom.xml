@@ -2200,6 +2200,10 @@ This will force full Scala code rebuild in downstream modules.
                         <exclude>benchmarks/scaleup_reference/configs/*.json</exclude>
                         <exclude>benchmarks/scaleup_reference/inputs/**</exclude>
                         <exclude>benchmarks/scaleup_reference/patches/*.patch</exclude>
+                        <!-- Generated measurements and byte-pinned experiment inputs. -->
+                        <exclude>benchmarks/scaleup_reference/experiments/**/results/**</exclude>
+                        <exclude>benchmarks/scaleup_reference/experiments/query_sweep/selected-cases.json</exclude>
+                        <exclude>benchmarks/scaleup_reference/experiments/query_sweep/ucx-preserve-context-flags.patch</exclude>
                         <exclude>scripts/iceberg-versions.json</exclude>
                         <exclude>scripts/tests/resources/iceberg/iceberg-versions.json</exclude>
                         <exclude>dist/*.txt</exclude>

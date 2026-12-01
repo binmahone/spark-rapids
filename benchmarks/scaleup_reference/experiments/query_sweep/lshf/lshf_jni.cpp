@@ -113,10 +113,15 @@ Java_com_nvidia_spark_rapids_LshfNative_roundTripSliceNative(
     auto slice = cudf::slice(table, {start, end}).front();
     auto [data, offsets] = rapids::jni::lenc::split_and_encode_shuffle_to_device(slice, {});
     size_t const prefix = 28 + (table.num_columns() + 7) / 8;
+    auto stream = cudf::get_default_stream();
+    rmm::device_buffer aligned(data.size() - prefix, stream);
+    CUDF_CUDA_TRY(cudaMemcpyAsync(aligned.data(),
+      static_cast<uint8_t const*>(data.data()) + prefix, aligned.size(),
+      cudaMemcpyDeviceToDevice, stream.get()));
     std::vector<cudf::data_type> types;
     for (auto col : table) { types.push_back(col.type()); }
     auto result = rapids::jni::lenc::decode_lshf_device_buffers(
-      {static_cast<uint8_t const*>(data.data()) + prefix}, {data.size() - prefix}, types);
+      {static_cast<uint8_t const*>(aligned.data())}, {aligned.size()}, types);
     return cudf::jni::convert_table_for_return(env, std::move(result));
   }
   JNI_CATCH(env, nullptr);

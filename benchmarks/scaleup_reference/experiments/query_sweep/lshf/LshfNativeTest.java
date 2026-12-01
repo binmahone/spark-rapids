@@ -66,6 +66,7 @@ public final class LshfNativeTest {
       host.copyFromDeviceBuffer(offsets);
       long header = 28 + (table.getNumberOfColumns() + 7) / 8;
       for (int i = 0; i <= splits.length; ++i) {
+        if (host.getLong(i * 8L) == host.getLong((i + 1L) * 8)) { continue; }
         long begin = host.getLong(i * 8L) + header;
         long end = host.getLong((i + 1L) * 8);
         DeviceMemoryBuffer frame = DeviceMemoryBuffer.allocate(end - begin);

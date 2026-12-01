@@ -120,10 +120,12 @@ trait GpuPartitioning extends Partitioning {
               val lshfOff = pOff + kudoHdr
               val lshfLen = pLen - kudoHdr
               if (pRows > 0 && lshfLen > 0L) {
-                val estUncomp = math.max(lshfLen, (totalInputBytes.toDouble * pRows / numRows).toLong)
+                val estUncomp = math.max(lshfLen,
+                  (totalInputBytes.toDouble * pRows / numRows).toLong)
                 val meta = MetaUtils.buildLshfTableMeta(lshfLen, estUncomp, pRows.toLong)
                 withResource(DeviceMemoryBuffer.allocate(lshfLen)) { partBuf =>
-                  partBuf.copyFromDeviceBufferAsync(0L, dData, lshfOff, lshfLen, Cuda.DEFAULT_STREAM)
+                  partBuf.copyFromDeviceBufferAsync(
+                    0L, dData, lshfOff, lshfLen, Cuda.DEFAULT_STREAM)
                   splits.append(GpuCompressedColumnVector.from(partBuf, meta))
                 }
               } else {

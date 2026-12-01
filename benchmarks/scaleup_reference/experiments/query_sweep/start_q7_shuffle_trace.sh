@@ -20,7 +20,9 @@ export PYSPARK_PYTHON=/usr/bin/python3
 export TMPDIR="$trace"
 ulimit -n 65536
 nsys profile --trace=cuda,nvtx --cuda-trace-scope=process-tree \
-  --sample=none --cpuctxsw=none --duration=180 --stop-on-exit=true \
+  --sample=none --cpuctxsw=none --duration=300 --stop-on-exit=true \
   --kill=none --wait=primary --output="$trace/q7" \
   python3 "$here/run_q7_shuffle_campaign.py" --work "$work" --thread-id "$thread" \
   --label "trace-$mode" --mode "$mode" --nvtx
+
+nsys export --type=sqlite --output="$trace/q7.sqlite" "$trace/q7.nsys-rep"

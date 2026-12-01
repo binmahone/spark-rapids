@@ -53,12 +53,16 @@ def main():
             for name in dependency.namelist():
                 if name.startswith('org/apache/xbean/asm9/') and name.endswith('.class'):
                     jar.writestr(name, dependency.read(name))
-    for mode in (['host', 'control', 'arena'] if args.gpu else ['host']):
-        command = [str(args.jdk / 'bin/java'), '-ea']
+    modes = ['host', 'load-control', 'load-arena']
+    if args.gpu:
+        modes += ['control', 'arena']
+    for mode in modes:
+        command = [str(args.jdk / 'bin/java'), '-ea', '-Xverify:all']
         if mode != 'host':
-            command += ['-javaagent:' + str(agent) + '=' + mode + ',1048576']
+            command += ['-javaagent:' + str(agent) + '=' + mode.removeprefix('load-') + ',1048576']
         command += ['-cp', str(agent) + ':' + classpath,
-                    'com.nvidia.spark.rapids.experiments.ShuffleDecodeArenaProbeTest', mode]
+                    'com.nvidia.spark.rapids.experiments.ShuffleDecodeArenaProbeTest',
+                    'load' if mode.startswith('load-') else mode]
         run(command, 'test-' + mode)
     manifest = {'engine_sha256': ENGINE_SHA, 'agent_sha256': sha(agent),
                 'sources': {p.name: sha(p) for p in sources}, 'commands': commands,

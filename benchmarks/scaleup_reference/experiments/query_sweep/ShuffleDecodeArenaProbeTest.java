@@ -158,6 +158,13 @@ public final class ShuffleDecodeArenaProbeTest {
   public static void main(String[] args) throws Exception {
     hostTests();
     if (args.length == 1 && args[0].equals("host")) { return; }
+    if (args.length == 1 && args[0].equals("load")) {
+      Class.forName(ShuffleDecodeArenaProbe.TARGET.replace('/', '.'), false,
+          ShuffleDecodeArenaProbeTest.class.getClassLoader());
+      require(ShuffleDecodeArenaProbe.transformed, "Agent did not transform the loaded decoder");
+      System.out.println("JVM_LOAD_PASSED transformed decoder linkage; GPU execution not tested");
+      return;
+    }
     require(args.length == 1 && (args[0].equals("control") || args[0].equals("arena")),
         "Expected host|control|arena");
     gpuTests(args[0].equals("arena"));

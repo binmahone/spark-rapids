@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import statistics
+from analyze_sweep import task_metrics
 
 
 def read(path):
@@ -33,6 +34,8 @@ def main():
         app = run / 'applications/suite'
         result = read(app / 'result.json')
         profile = read(app / 'profile.json')
+        tasks, finished, windows = task_metrics(Path(profile['spark.eventLog.dir'].removeprefix('file://')))
+        assert finished == {'q7-iteration1', 'q7-iteration2'}
         codec = profile.pop('spark.rapids.shuffle.compression.codec')
         assert codec == ('none' if state['mode'] == 'none' else 'lz4')
         for key in ['spark.driver.extraJavaOptions', 'spark.executor.extraJavaOptions']:
@@ -61,9 +64,7 @@ def main():
                          'coalesce_input_batches': total('GpuCoalesceBatches', 'numInputBatches'),
                          'reader_metrics': sample['reader_metrics'],
                          'validation': sample['validation'],
-                         'spill_metrics': {k: sum(n['metrics'].get(k, 0) for n in metrics)
-                                          for k in sorted({k for n in metrics for k in n['metrics']
-                                                           if 'spill' in k.lower()})}})
+                         'task_metrics': dict(tasks[f'q7-iteration{sample["iteration"]}'])})
     assert len(sql) == 1, 'SQL differs'
     assert len(plans) == 1, 'Normalized physical plans differ'
     assert all(p == profiles[0] for p in profiles), 'Uncontrolled configuration difference'
@@ -78,6 +79,7 @@ def main():
               'sql_sha256': list(sql), 'normalized_plan_sha256': list(plans),
               'effective_configuration_parity': True,
               'limits': ['Task-time sums are not query wall time or GPU kernel time.',
+                         'Missing GPU spill accumulator keys are unknown, not measured zeros.',
                          'Page-cache state is not forcibly reset; preserve both chronological controls.',
                          'Means are computed from two observations, not a population-level guarantee.',
                          'Compare candidate against both original LZ4 and the uncompressed reference.']}

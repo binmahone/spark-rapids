@@ -114,7 +114,7 @@ for path in sorted((a.work / 'lshf-trials').glob(f'q{a.query}-*/state.json')):
     assert finished == {f'q{a.query}-iteration1', f'q{a.query}-iteration2'}
     assert profile.pop('spark.rapids.sql.lenc.shuffleEnabled') == str(state['mode']=='lshf').lower()
     assert profile.pop('spark.rapids.shuffle.compression.codec') == (
-        'lz4' if state['mode']=='lz4' else 'none')
+        'lz4' if state['mode'].endswith('lz4') else 'none')
     profile = {k:v.replace(run.name,'<run>').replace('/artifacts/decimal-null-copy/',
                '/artifacts/<engine>/').replace('/artifacts/lshf/','/artifacts/<engine>/')
                for k,v in profile.items()}
@@ -142,7 +142,7 @@ for path in sorted((a.work / 'lshf-trials').glob(f'q{a.query}-*/state.json')):
 assert len(sqls)==1 and len(plans)==1
 assert all(p==profiles[0] for p in profiles), 'Uncontrolled configuration difference'
 summary = {}
-for mode in ('frozen','none','lshf','lz4'):
+for mode in ('frozen','none','lshf','lz4','frozen-lz4'):
     values = [r for r in rows if r['mode']==mode and r['iteration']==2]
     if values:
         summary[mode] = {k:statistics.mean(v[k] for v in values) for k in

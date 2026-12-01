@@ -26,14 +26,20 @@ def normalized_plan(text):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--work', type=Path, required=True)
-    parser.add_argument('--round', choices=('initial', 'confirmation'), default='initial')
+    parser.add_argument('--round', choices=('initial', 'confirmation', 'stitch'), default='initial')
     args = parser.parse_args()
     profiles, plans, sql, rows = [], set(), set(), []
-    labels = (('A0', 'B0', 'C0', 'C1', 'B1', 'A1') if args.round == 'initial'
-              else ('A2', 'B2', 'C2', 'C3', 'B3', 'A3'))
+    labels = {'initial': ('A0', 'B0', 'C0', 'C1', 'B1', 'A1'),
+              'confirmation': ('A2', 'B2', 'C2', 'C3', 'B3', 'A3'),
+              'stitch': ('D0', 'E0', 'F0', 'F1', 'E1', 'D1')}[args.round]
     for label in labels:
         state = read(args.work / 'q7-shuffle' / label / 'state.json')
         assert state['status'] == 'completed'
+        mode = state['mode']
+        if args.round == 'stitch' and mode != 'none':
+            assert mode == 'lz4'
+            assert len(state['stitch_copy_runtime_proof']) == 8
+            mode += '-' + state['stitch_copy']['mode']
         run = Path(state['run'])
         app = run / 'applications/suite'
         result = read(app / 'result.json')
@@ -56,7 +62,7 @@ def main():
             def total(node, key):
                 return sum(n['metrics'].get(key, 0) for n in metrics if n['node'] == node)
 
-            rows.append({'label': label, 'mode': state['mode'], 'iteration': sample['iteration'],
+            rows.append({'label': label, 'mode': mode, 'iteration': sample['iteration'],
                          'sql_seconds': sample['sql_seconds'],
                          'cleanup_seconds': sample['cleanup_seconds'],
                          'sql_plus_cleanup_seconds': sample['sql_plus_cleanup_seconds'],
@@ -73,7 +79,8 @@ def main():
     assert len(plans) == 1, 'Normalized physical plans differ'
     assert all(p == profiles[0] for p in profiles), 'Uncontrolled configuration difference'
     means = {}
-    for mode in ('none', 'lz4', 'arena'):
+    modes = ('none', 'lz4-control', 'lz4-batch') if args.round == 'stitch' else ('none', 'lz4', 'arena')
+    for mode in modes:
         values = [r for r in rows if r['mode'] == mode and r['iteration'] == 2]
         assert len(values) == 2
         means[mode] = {key: statistics.mean(r[key] for r in values) for key in
@@ -87,8 +94,8 @@ def main():
                          'Page-cache state is not forcibly reset; preserve both chronological controls.',
                          'Means are computed from two observations, not a population-level guarantee.',
                          'Compare candidate against both original LZ4 and the uncompressed reference.']}
-    path = args.work / 'q7-shuffle' / ('comparison.json' if args.round == 'initial'
-                                      else 'comparison-confirmation.json')
+    name = 'comparison.json' if args.round == 'initial' else 'comparison-' + args.round + '.json'
+    path = args.work / 'q7-shuffle' / name
     path.write_text(json.dumps(output, indent=2) + '\n')
     print(json.dumps(means, indent=2))
 

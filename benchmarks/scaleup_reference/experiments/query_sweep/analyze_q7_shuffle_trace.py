@@ -26,10 +26,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument('--mode', choices=('none', 'lz4', 'arena'), required=True)
+    parser.add_argument('--stitch-copy', choices=('batch',))
     args = parser.parse_args()
     deployment = json.loads((args.work / 'evidence/deployment.json').read_text())
-    trace = Path(deployment['scratch_root']) / ('q7-shuffle-trace-' + args.mode + '-focused')
-    state = json.loads((args.work / 'q7-shuffle' / ('trace-' + args.mode + '-focused') / 'state.json').read_text())
+    suffix = args.mode + '-focused'
+    if args.stitch_copy:
+        assert args.mode == 'lz4'
+        suffix += '-stitch-' + args.stitch_copy
+    trace = Path(deployment['scratch_root']) / ('q7-shuffle-trace-' + suffix)
+    state = json.loads((args.work / 'q7-shuffle' / ('trace-' + suffix) / 'state.json').read_text())
     assert state['status'] == 'completed' and state['diagnostic_nvtx']
     assert (trace / 'exit').read_text().strip() == '0'
     app = Path(state['run']) / 'applications/suite'
@@ -57,7 +62,8 @@ def main():
         'select distinct globalPid from CUPTI_ACTIVITY_KIND_KERNEL order by globalPid')]
     assert len(pids) == 8
     result = {'classification': 'Diagnostic; excluded from SOL scores',
-              'trace_epoch_ns': epoch, 'source_revision': state['agent']['source_revision'],
+              'trace_epoch_ns': epoch, 'decode_agent_revision': state['agent']['source_revision'],
+              'stitch_copy': state.get('stitch_copy'),
               'limits': ['CUDA device IDs are process-local; results group by executor process.',
                          'Interval presence is not SM utilization or achieved hardware bandwidth.',
                          'Copy-only time is not an achievable query speedup estimate.',
